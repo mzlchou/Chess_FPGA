@@ -25,7 +25,7 @@ module tb_exp_lut #(
   localparam int  DATA_W  = 16;
   localparam int  DELTA_W = 16;
   localparam int  LAT     = 1;                  // exp_lut latency, delta to val_out
-  localparam real S       = 496.0 / 32768.0;    // must match gen_exp_lut.py --scale
+  localparam real S       = 1.0 / 64.0;    // must match gen_exp_lut.py --scale
 
   localparam int  N_RAND  = 10000;              // random cycles
   localparam int  P_SWEEP = 0;                  // cycles [0, DEPTH): every entry

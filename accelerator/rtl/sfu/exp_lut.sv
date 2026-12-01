@@ -14,11 +14,11 @@
 
 module exp_lut #(
   parameter int    DEPTH     = 1024,         // Number of LUT entries
-  parameter int    ADDR_W    = $clog2(DEPTH) // log_2(1024) = 10 bits
+  parameter int    ADDR_W    = $clog2(DEPTH), // log_2(1024) = 10 bits
   parameter        INIT_FILE = "exp_lut.mem" // Initialization memory file
 ) (
   input logic clk,
-  input logic rst,
+  input logic rst_n,
   input logic valid_in,
 
   // Initial attention-score format signed INT32
@@ -42,20 +42,20 @@ module exp_lut #(
 
   // Safely clamps the 32-bit signed input down to a valid 10-bit ROM address
   always_comb begin
-    if (diff_in <= 32'sd0) begin // Saturate to 1.0
+    if (input_difference <= 32'sd0) begin // Saturate to 1.0
             rom_addr_d  = '0;               
             underflow_d = 1'b0;
-        end else if (diff_in >= DEPTH) begin // Underflow 
+        end else if (input_difference >= DEPTH - 1) begin // Underflow 
             rom_addr_d  = '0;
             underflow_d = 1'b1;             
         end else begin
-            rom_addr_d  = diff_in[ADDR_W-1:0]; // Direct Memory read
+            rom_addr_d  = input_difference[ADDR_W-1:0]; // Direct Memory read
             underflow_d = 1'b0;
         end
   end
 
   // Reads
-  always_ff @(posedge clk or negedge rst_n) begin
+  always_ff @(posedge clk) begin
         if (!rst_n) begin
             valid_out <= 1'b0;
             data_out  <= 16'h0000;
