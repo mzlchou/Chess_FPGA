@@ -86,8 +86,10 @@ available frame. The model has no memory between calls.
 
 ## 5. Numerics contract and its status
 
-Hoang owns this table. `docs/numerics.md` does not exist yet; until it does, this table is the
-contract, and when it exists it wins. Rows changed on Dec 7 to match Matthew's spec are marked.
+Hoang owns this table. Short form only: `docs/numerics.md` (v0, Dec 7) is the contract and wins
+if they differ. It has the exact formulas, widths, worked examples, required test vectors and open
+items, plus N15 (input encoding), N16 (GAB expansion) and N17 (output heads). Rows changed on
+Dec 7 to match Matthew's spec are marked.
 
 | # | Convention | Status |
 | --- | --- | --- |
@@ -239,8 +241,9 @@ Testbenches:
 ## 12. Where each person starts
 
 **Hoang**
-1. `docs/numerics.md` v0 with N1 to N14 (section 5, updated Dec 7 to Matthew's spec), and `scripts/ref/fixed.py` (`rnd`, `sat`,
-   `usat`, `requant`) with tests for ties and both rails.
+1. Review and sign `docs/numerics.md` v0 (drafted Dec 7 from Matthew's spec, N1 to N17). Then
+   `scripts/ref/fixed.py` (`rnd_up`, `round_divide`, `sat`, `usat`, `requant`) with tests for ties
+   of both signs and both rails.
 2. `exp_lut`: done (Dec 1). The 1,024-entry table equals N7's `floor(65535 * exp(-k/64) + 0.5)`
    at every entry (first zero at 755). Still to do: check it byte for byte against Matthew's
    exported table (N8); optionally the compact 755-entry ROM.
