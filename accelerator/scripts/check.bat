@@ -80,11 +80,22 @@ set "SWORK=%TEMP%\chess_synth"
 if not exist "!SWORK!" mkdir "!SWORK!"
 set "TCL=%ACC%\scripts\synth_ooc.tcl"
 set "TCL=!TCL:\=/!"
+rem A Vivado process that fails at startup (cannot read its own files) keeps failing, so a
+rem startup failure relaunches Vivado, up to 3 launches in all.
+set "TRY=0"
+:synth_try
+set /a TRY+=1
 pushd "!SWORK!"
 call vivado -mode batch -nojournal -nolog -source "!TCL!" -tclargs %TOP% !GEN_SYN! >> "%LOG%" 2>&1
 popd
 set "RES=FAILED before synthesis, see the log"
 for /f "tokens=1* delims= " %%a in ('findstr /b /c:"SUMMARY:" "%LOG%"') do set "RES=%%b"
+if not "!RES:at startup=!"=="!RES!" if !TRY! lss 3 (
+  echo RELAUNCH: Vivado failed at startup, launch !TRY! of 3, starting a new Vivado >> "%LOG%"
+  echo     Vivado failed at startup, relaunching, try !TRY! of 3
+  goto synth_try
+)
+if !TRY! gtr 1 set "RES=!RES! [Vivado launch !TRY!]"
 goto report
 
 :sim
@@ -96,6 +107,19 @@ if not exist "%ACC%\tb\%TOP%.sv" (
 set "WORK=%ACC%\vivado\sim\%TOP%"
 if not exist "%WORK%" mkdir "%WORK%"
 copy /y "%ACC%\rtl\sfu\*.mem" "%WORK%\" >nul 2>&1
+rem ---- test vectors: if scripts\ref\<testbench name without tb_>.py exists, it writes its
+rem      vectors into the run folder first (expected values come from the Python reference)
+set "GEN=%TOP:tb_=%"
+if exist "%ACC%\scripts\ref\!GEN!.py" (
+  set "PY=python"
+  where python >nul 2>&1 || set "PY=py -3"
+  echo ---- vectors: scripts\ref\!GEN!.py >> "%LOG%"
+  !PY! "%ACC%\scripts\ref\!GEN!.py" --vectors "%WORK%" >> "%LOG%" 2>&1
+  if errorlevel 1 (
+    set "RES=FAILED: vector generator scripts\ref\!GEN!.py, is Python installed? See the log"
+    goto report
+  )
+)
 set "SRC="
 for %%f in ("%ACC%\rtl\core\*.sv" "%ACC%\rtl\sfu\*.sv" "%ACC%\rtl\io\*.sv") do set "SRC=!SRC! "%%~ff""
 pushd "%WORK%"

@@ -29,6 +29,10 @@ uncommitted `use_dsp` / `keep` change that was committed right after.
 | 2026-12-07 | 42a51b7+v2 (uncommitted) | `weight_mem` | 189,248 words x 64 b (accel_pkg v2 default), RD_LAT 4, URAM | 292 | 44 | 181 | 0 | 0 | 47 | +7.215 | Recurrent model: 47 URAM as predicted. Synth 8-6013: 3 pipeline stages, 7 recommended |
 | 2026-12-07 | 42a51b7+v2 (uncommitted) | `mme` | 64 x 8, 17/16/40, A_LAT 2, P_LAT 2, ADDR_W 18 (accel_pkg v2 defaults) | 14,998 | 0 | 9,115 | 512 | 0 | 0 | +6.805 | Same as Nov 22 (15,002 LUT, 9,107 FF): the 18-bit address costs nothing |
 | 2026-12-07 | 42a51b7+v2 (uncommitted) | `weight_mem` | 189,248 words x 64 b, RD_LAT 8, URAM | 297 | 45 | 520 | 0 | 0 | 47 | +8.031 | No Synth 8-6013: the 7 recommended URAM pipeline stages are met. +339 FF, +0.8 ns vs RD_LAT 4. Run single-threaded (general.maxThreads 1) |
+| 2026-12-07 | 281f12c+requant (uncommitted) | `requant` | 64 lanes, IN_W 40, OUT_W 32, first version | 21,323 | 14 | 4,979 | 192 | 0 | 0 | +6.769 | 3 DSPs per lane: module-level use_dsp put the 6-bit sh - 1 subtract and the rounding add in their own DSPs. Fixed: half decoded from sh, x * M + half in one DSP. xsim PASS 38,516 checks |
+| 2026-12-07 | 281f12c+requant (uncommitted) | `requant` | 64 lanes, second version | 24,834 | 462 | 7,013 | 128 | 0 | 0 | +7.513 | 2 DSPs per lane: the 44-bit product register truncated the 45-bit product, so Vivado could not fuse the add. half pipelined 2 stages (+2K FF). xsim PASS 38,523 checks |
+| 2026-12-07 | 281f12c+requant (uncommitted) | `requant` | 64 lanes, third version | 24,898 | 78 | 5,027 | 64 | 0 | 0 | +7.513 | 1 DSP per lane (x * M + half fused). LUTs: two barrel shifters, half decoder and the sh >= 44 output mux, ~390 per lane. xsim PASS 38,523 checks |
+| 2026-12-07 | 281f12c+requant (uncommitted) | `requant` | 64 lanes, final (sh >= 44 by M = 0) | 22,587 | 14 | 4,981 | 64 | 0 | 0 | +7.197 | 1 DSP per lane, no output mux. ~350 LUT per lane, almost all the pre (40-bit) and sh (45-bit) barrel shifters. Needed a Vivado relaunch (startup file-read failure). xsim PASS 38,523 checks |
 
 ## Findings
 
@@ -45,3 +49,8 @@ uncommitted `use_dsp` / `keep` change that was committed right after.
 - mme: about 14.5K LUTs and 5K FFs on top of the array (12.8% of LUTs in total). Most of it is the
   64 x 40-bit drain: 8:1 column mux, bias adder, row-max compare, d_data and row_max registers.
   Still one DSP per pe, and 6.8 ns of slack.
+- requant (Dec 7): one DSP48E2 per lane only once the product register is the full 45-bit
+  width (a 44-bit register blocks the multiply-add fusion) and nothing else is arithmetic
+  under use_dsp (a 6-bit sh - 1 took a whole DSP). 22.6K LUTs (19% of the device) for 64 lanes,
+  nearly all shifters: the lever is fewer lanes (4 cycles per drain beat) or narrower pre / sh
+  ranges once Matthew's real requant words are known.

@@ -26,9 +26,11 @@ call scripts\check.bat sim tb_mem_bank
 call scripts\check.bat sim tb_weight_mem
 call scripts\check.bat sim tb_mme
 call scripts\check.bat sim tb_exp_lut
+call scripts\check.bat sim tb_requant
 rem synthesis at the accel_pkg defaults
 call scripts\check.bat synth weight_mem
 call scripts\check.bat synth mme
+call scripts\check.bat synth requant
 rem ---------------------------------------------------------------------------------
 
 echo.

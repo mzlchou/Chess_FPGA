@@ -48,7 +48,8 @@ puts "Running: $cmd"
 # Startup failures on this machine: Vivado sometimes cannot read a Tcl file it needs as
 # synth_design starts (its own install files, or its temp files under .Xil), before it reads
 # any RTL. Two mitigations: run synthesis as one process (no parallel-synthesis helper), and
-# retry a failure that happens in the first 2 minutes, up to 3 tries, 10 s apart.
+# retry a failure that happens in the first 2 minutes once, after 10 s. If that fails too,
+# check.bat starts a fresh Vivado (a process that failed at startup tends to keep failing).
 # Real RTL errors also fail fast, so they cost two extra quick tries.
 set_param general.maxThreads 1
 set tries 0
@@ -61,11 +62,11 @@ while 1 {
     puts "SUMMARY: FAILED synth_design after $dt s, see the ERROR lines above"
     exit 1
   }
-  if {$tries >= 3} {
+  if {$tries >= 2} {
     puts "SUMMARY: FAILED synth_design $tries times at startup, see the ERROR lines above"
     exit 1
   }
-  puts "RETRY: synth_design failed after $dt s (try $tries of 3), waiting 10 s"
+  puts "RETRY: synth_design failed after $dt s (try $tries of 2), waiting 10 s"
   after 10000
 }
 if {$tries > 1} { puts "NOTE: synth_design succeeded on try $tries" }

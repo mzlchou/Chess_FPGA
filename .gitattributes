@@ -4,3 +4,6 @@
 # Scripts that run on the Kria (Linux) must keep LF on every machine.
 *.sh text eol=lf
 *.py text eol=lf
+
+# Windows batch files need CRLF, or cmd can misread goto labels.
+*.bat text eol=crlf

@@ -84,6 +84,13 @@ Each full log starts with the exact `git status`.
   **WNS** is timing slack: positive means it meets the 100 MHz clock, negative means too slow.
 - `FAILED ...`: synthesis failed. Open the log and search for `ERROR`.
 
+**Testbenches with Python test vectors** (e.g. `tb_requant`): if
+`scripts\ref\<testbench name without tb_>.py` exists (`scripts\ref\requant.py` for
+`tb_requant`), `check.bat sim` runs it first. It computes the expected answers with the
+Python integer reference (`scripts\ref\fixed.py`) and writes them next to the simulation.
+This needs Python 3 on the PATH (`python` or `py`). If it is missing, the result says
+`FAILED: vector generator`.
+
 **What it compiles:**
 
 - `sim`: `rtl\common\accel_pkg.sv`, every `.sv` in `rtl\core`, `rtl\sfu`, `rtl\io`, then
@@ -141,8 +148,9 @@ Record new numbers in `docs/synth_log.md`, one row per run.
 - **A Vivado error about reading one of its own files** (for example `couldn't read file
   .../unimacro_verilog.tcl` or `.../rtSynthParallelPrep.tcl`): not our code. `synth` runs
   Vivado as one process from `%TEMP%\chess_synth` (so its `.Xil` temp files stay out of the
-  repo) and retries a failure in the first 2 minutes up to 3 times, 10 s apart (`RETRY:` lines
-  in the log). If it still fails, end any
+  repo) and retries a failure in the first 2 minutes once inside Vivado (`RETRY:` in the log). If
+  that fails too, `check.bat` starts a fresh Vivado, up to 3 launches (`RELAUNCH:` in the log,
+  `[Vivado launch N]` on the result line). If it still fails, end any
   leftover `vivado.exe` / `loader.exe` in Task Manager, close the Vivado GUI, and run it again.
   If it keeps happening, check antivirus scanning `C:\Xilinx`.
 - **Stopping a run:** Ctrl+C in the cmd window, then `Y` at "Terminate batch job".

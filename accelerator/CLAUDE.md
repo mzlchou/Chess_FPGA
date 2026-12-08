@@ -135,8 +135,11 @@ Dec 7 to match Matthew's spec are marked.
 - **Special-function units** are 64 independent lanes fed word by word: `requant`, `softmax`,
   norm, `activation`. `lane_reduce` is the only cross-lane unit. Lookup tables are time-shared
   through a few ROM ports, never replicated 64 times.
-- **`requant` is shared.** Its multiplier comes per column (ordinary requant) or per lane
-  (softmax normalization, norm scale).
+- **`requant` is shared** (`rtl/sfu/requant.sv`, N4). It takes one requant word per lane: the
+  same word on every lane for an ordinary layer (one coefficient per output column = one drain
+  beat), or different words per lane for vector tables such as the GAB alignment. It saturates
+  to 16 bits, or to 32 bits for the residual branches (N12). Softmax and norm do their own
+  scaling (N7, N13), not through `requant`.
 
 ## 7. Interfaces
 
@@ -241,13 +244,14 @@ Testbenches:
 ## 12. Where each person starts
 
 **Hoang**
-1. Review and sign `docs/numerics.md` v0 (drafted Dec 7 from Matthew's spec, N1 to N17). Then
-   `scripts/ref/fixed.py` (`rnd_up`, `round_divide`, `sat`, `usat`, `requant`) with tests for ties
-   of both signs and both rails.
+1. Review and sign `docs/numerics.md` v0 (drafted Dec 7 from Matthew's spec, N1 to N17), and
+   review `scripts/ref/fixed.py` (drafted Dec 7: `rnd_up`, `round_divide`, `sat`, `usat`,
+   `requant`, with `--test`). Every new integer op goes into `fixed.py`.
 2. `exp_lut`: done (Dec 1). The 1,024-entry table equals N7's `floor(65535 * exp(-k/64) + 0.5)`
    at every entry (first zero at 755). Still to do: check it byte for byte against Matthew's
    exported table (N8); optionally the compact 755-entry ROM.
-3. `requant`: reference, then RTL, with the per-column and per-lane multiplier.
+3. `requant`: done Dec 7 (Michael), `rtl/sfu/requant.sv` + `tb_requant` + `scripts/ref/requant.py`.
+   Review it, since it is shared.
 4. `softmax` to the new N7 (fused e.V, reciprocal with `shift = 20 + floor_log2(D)`; the N * R
    product is about 59 bits, more than one DSP48E2). Then, in January: add-norm to N12 and N13
    (exact per-element `round_divide` by `std`, and `isqrt`), `activation` (N9 compact GELU ROM,
