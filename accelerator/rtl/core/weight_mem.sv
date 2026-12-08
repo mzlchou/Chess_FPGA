@@ -3,7 +3,7 @@
 // Weight store, read as a stream. One word = COLS weights (one per mac_array
 // column), stored in the order mme reads them.
 // Owner:     Michael
-// Latency:   about RD_LAT + 1 cycles from rd_start to the first w_valid
+// Latency:   about RD_LAT + 1 cycles from rd_start to the first w_valid (RD_LAT 8 by default)
 // Primitive: URAM288 (mem_bank STYLE 2), plus a small FIFO in fabric
 // Part of:   mme
 //
@@ -24,9 +24,9 @@
 module weight_mem
   import accel_pkg::*;
 #(
-  parameter int WORD_W = COLS * DW,             // 64: 8 columns x INT8
-  parameter int DEPTH  = 4096,                  // words (full model ~200K; small for sim)
-  parameter int RD_LAT = 4,                     // memory read latency (URAM cascade needs pipeline)
+  parameter int WORD_W = WT_WORD_W,             // 64: COLS columns x INT8
+  parameter int DEPTH  = WT_WORDS,              // words: 189,248 for the recurrent model (tests pass a small DEPTH)
+  parameter int RD_LAT = 8,                     // memory read latency: 8 gives the 7 URAM pipeline stages Vivado asks for (synth_log, Dec 7)
   parameter int STYLE  = 2,                     // 2 = URAM; 0/1 allowed for small tests
   parameter int AW     = (DEPTH > 1) ? $clog2(DEPTH) : 1   // derived, don't override
 )(

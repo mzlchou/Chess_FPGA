@@ -1,7 +1,7 @@
 # CLAUDE.md: chess accelerator (`accelerator/`)
 
 Instructions for any Claude session working in this folder. Read all of it before writing code.
-Maintained by Michael. Last updated 2026-11-13. If this file and the code disagree, report the
+Maintained by Michael. Last updated 2026-12-07. If this file and the code disagree, report the
 difference; do not silently follow either one.
 
 ## 1. First, ask who you are working with
@@ -51,50 +51,60 @@ depth up to 512, so shallow wide memories go in distributed RAM.
    79M or 98M teachers. Those ranges do not transfer to the student.
 6. **Everything is a parameter.** Modules take parameters that default to `accel_pkg` values.
    Every unit must also build and pass at a small size (for example 4 lanes, 2 columns) and at
-   d = 160 with 5 heads.
+   the 3M alternate: d = 192 with 6 heads of 32, 8 blocks x 1 pass.
 7. **Honest status.** Report only what you ran: simulator name and version, check count, error
    count. Never write "verified in Vivado" or "synthesizes to N DSPs" unless a person pasted the
    Vivado output into the conversation.
 
-## 4. Model facts (Matthew, Nov 12, 2026)
+## 4. Model facts (Matthew, Dec 7, 2026)
 
-Source of truth for structure: `github.com/CSSLab/maia3` at commit `1e13597`, files
-`maia3/models.py` and `maia3/model_registry.py`. Read them before writing a reference.
+Source of truth: Matthew's "Maia-3 Integer FPGA Model Specifications" (Dec 2026), section 2, the
+recurrent plain20-s17 W8A16 student, 1,782,340 parameters. This is the model we build. Every value
+is also in `rtl/common/accel_pkg.sv` (v2). Exact offsets, coefficients and widths come from his
+handoff bundle (packed binary, `OPERATOR_MAP.json`, packed manifest, width ledger, golden NPZ),
+which we do not have in the repo yet.
 
 | Item | Value | Status |
 | --- | --- | --- |
-| Width, heads, MLP, blocks | d = 128, 4 heads of 32, MLP 256, 8 blocks, no sharing, about 1.6M weights | Primary candidate. Architecture freeze proposed Nov 20; final decision tentatively Dec 4 |
-| Alternates to keep buildable | d = 160 with 5 heads; d = 192 with 6 heads (reference only) | Parameters, not forks |
-| Input | 64 tokens x 352 features: 8 board states x 12 planes = 96, plus two 128-wide Elo embeddings | Confirmed |
-| Flags | No time features, no Q/K/V/O biases, no absolute position embedding, `head_hid_dim` = d | Confirmed |
-| Block | Post-norm: `x = RMSNorm(x + attn(x))`, then `x = RMSNorm(x + mlp(x))` | Confirmed |
-| After last block | One LayerNorm over all tokens. The value head has its own LayerNorm on the mean-pooled vector | Confirmed |
-| GAB | Mean-pool path (`gab_per_square_dim = 0`), generator size 64, intermediate 64, one 4096 x 64 template matrix shared by all blocks | Structure confirmed; scales provisional |
-| Activation ranges, GELU table, norm widths | Not measured on the student yet | Open. Build as parameters |
+| Width, heads, MLP | d = 192, 4 heads of 48 (channel = 48*head + lane), MLP 192 -> 384 -> 192 with GELU | Final for now |
+| Blocks | 4 distinct blocks run 4 times = 16 logical blocks. Weight bank = logical_block % 4. Requant and norm coefficients are chosen per logical block from `OPERATOR_MAP.json`, not per weight bank | Final for now |
+| State | Every request starts from the input projection and carries the 64 x 192 state through all 16 logical blocks. Readout once, after logical block 15. Clear all state between requests | Final for now |
+| Input | 64 squares x 352 features: 8 frames x 12 planes = 96 board bits (0 or 32767), plus two 128-wide Elo embeddings (mover, opponent). Biased input projection [192, 352] | Confirmed |
+| QKV | One bias-free [576, 192] matrix, split Q, K, V in that order, each requantized separately | Confirmed |
+| Block | Post-norm: `x = RMSNorm(sat16(align(x) + align(attn(x))))`, then the same for the MLP | Confirmed |
+| GAB | Mean-pool the state, then biased [64, 192] -> GELU -> LayerNorm(64) -> biased [256, 64] -> GELU -> LayerNorm(256), reshape [4, 64], dot with one shared [4096, 64] INT8 basis (row = 64*query + key). Recomputed at every logical block | Confirmed |
+| After the last block | Per-square LayerNorm(192). Value and ponder mean-pool, then their own LayerNorm(192) | Confirmed |
+| Policy | Bias-free [192, 192] from and to projections; 4,096 base codes = from.to over 192, index 64*from + to, INT16. Promotion: bias-free [4, 192] on the to-vectors of rank-8 squares, added to rank-7 -> rank-8 base codes at 17 signed bits, 256 codes at 4096 + 4*(8*from_file + to_file) + piece, pieces q r b n | Confirmed. Which vectors feed promotion: ask Matthew |
+| Value / ponder | Biased [192, 192] -> ReLU -> biased [3, 192] (loss, draw, win), and a separate [192, 192] -> ReLU -> [1, 192] | Confirmed |
+| Size | INT8 matrices 1,773,056 B (includes the 262,144 B basis); all packed static constants 1,924,838 B | Confirmed |
+| Raw output scales | Policy 0.0005399280389416777, WDL 0.0001868481754940139, ponder 0.000015023341893269363 (PS only) | This checkpoint only |
+| Alternate | 3M all-int audit model: d = 192, 6 heads x 32, 8 blocks x 1 pass, GAB 192 -> 64 -> 384. ~3.13 MB of INT8 matrices: does not fit on chip, reference only | Parameters, not forks |
 
-The PS keeps a rolling history of the current position and the seven before it. The model has no
-memory between calls. Short history is padded the way `maia3/dataset.py` does it, not by
-repeating the current board.
+The PS keeps the current position and the seven before it. Each frame is canonicalized with that
+frame's own side to move (Black: reflect ranks and swap colors). Short history repeats the oldest
+available frame. The model has no memory between calls.
 
 ## 5. Numerics contract and its status
 
-Hoang owns this table. It is copied here so every session starts from the same place; if
-`docs/numerics.md` differs, that file wins.
+Hoang owns this table. `docs/numerics.md` does not exist yet; until it does, this table is the
+contract, and when it exists it wins. Rows changed on Dec 7 to match Matthew's spec are marked.
 
 | # | Convention | Status |
 | --- | --- | --- |
 | N1 | Two's complement. `INTn` signed, `UINTn` unsigned. No floats in a reference's compute path | Agreed |
-| N2 | Rounding: nearest, ties away from zero. `rnd(x, s) = (x + (1 << (s-1)) - (x < 0)) >>> s`, identity for s = 0 | Matthew's preference; Hoang to sign |
+| N2 | Two rounding rules (changed Dec 7). Requant ties go toward +infinity: `(x + (1 << (s-1))) >>> s`, identity for s = 0. `round_divide(n, d) = sign(n) * ((abs(n) + floor(d/2)) // d)` rounds ties away from zero. Example: requant -3 with M = 1, sh = 1 gives -1; `round_divide(-3, 2)` gives -2 | Matthew's spec |
 | N3 | `sat_n` clamps to [-2^(n-1), 2^(n-1) - 1]; `usat_n` to [0, 2^n - 1] | Agreed |
-| N4 | Requant: `y = sat(rnd((acc >>> pre) * M, sh))`, `M` unsigned below 2^17, shifted operand at most 27 signed bits, one DSP48E2 per lane. `pre` is per column, from the exporter's bound | Form agreed by Matthew. Accuracy against his wider reference not yet measured |
-| N5 | Bias is stored at accumulator scale (INT32) and added in the `mme` drain, before requant | Proposed |
-| N6 | Accumulators never wrap. INT32 for INT8-weight layers (holds 16-bit activations up to K = 512). Data-by-data products with 16-bit operands on both sides need 36 to 39 bits, so accumulator width is a parameter. The exporter proves every bound | Proposed |
-| N7 | Softmax per row of 64: `delta = max - score` computed at full width; `idx = min(1023, rnd(delta * M_d, sh_d))` at 1/64 nat, with delta first saturated to the requant operand width; `e = EXP_ROM[idx]` with `EXP_ROM[k] = round(65535 * exp(-k/64))`; `R = min(2^17 - 1, floor(2^32 / sum(e)))`; `p = usat_16(rnd(e * R, 16))` | Primary candidate. Matthew is rerunning it. Fallback is centered INT16, so delta width, step and table depth stay parameters |
-| N8 | A committed ROM file is the definition. Its generator must reproduce it byte for byte, and a test checks that | Proposed |
-| N9 | ReLU is `max(x, 0)`. GELU is a table over a clipped input | Table range and formats open |
-| N10 | Norm: two passes; pass 2 recomputes `x + branch` rather than storing it wide | Widths and rsqrt routine open |
-| N11 | Activations are stored as INT16 by default (the W8A16 reference). A bank drops to INT8 only when Matthew's student measurements support it | Matthew's recommendation |
-| N12 | The residual sum `x + branch` is formed at INT32 after scale alignment and feeds the norm directly | Matthew's recommendation |
+| N4 | Requant: `y = sat(((acc >>> pre) * M + r) >>> sh)`, `r = sh ? 1 << (sh-1) : 0`. `acc >>> pre` at most 27 signed bits, `M` unsigned 17 bits, product 44 signed bits, 64-bit scratch. One coefficient per output row (per column in `mme`). Packed word: `pre` [5:0], `M` [22:6], `sh` [28:23], upper bits zero | Matthew's spec |
+| N5 | Bias is stored at accumulator scale, `round_to_even(bias / (in_scale * row_w_scale))`, and added in the `mme` drain, before requant. Width not in the spec (32 assumed, check the width ledger) | Spec, width open |
+| N6 | Accumulators never wrap. Widths from the spec: dense W8 x A16 32 bits before bias, QK 37, policy 39, fused V numerator 38, softmax denominator 22 unsigned, reciprocal 21 unsigned. MAC accumulator 40 bits | Matthew's spec |
+| N7 | Softmax, fused normalized reciprocal (changed Dec 7). QK and GAB are each aligned to signed Q6 (1/64 nat), then added. `delta = clamp(row_max - score, 0, 1023)` with the max over all 64 keys of the aligned score. `e = EXP_ROM[delta]`, `EXP_ROM[k] = floor(65535 * exp(-k/64) + 0.5)`, zero from 755 up. `D = sum(e)`, `N[c] = sum(e * V[c])`. `shift = 20 + floor_log2(D)`, `R = ((1 << shift) + floor(D/2)) // D`, `out = (N[c] * R + (1 << (shift-1))) >>> shift`, then requant to the attention-output grid. No probability tensor. A running max that rescales rounded exponents changes the result | Matthew's spec |
+| N8 | A committed ROM file is the definition. Its generator must reproduce it byte for byte, and a test checks that. It must also equal Matthew's exported table | Proposed |
+| N9 | ReLU is `max(x, 0)` on the existing grid. GELU (changed Dec 7): convert to Q10 as in N13, look up the erf GELU table, Q12 out, requant to A16. Compact ROM: 8,211 INT16 entries for Q10 -4105..4105; below that 0, above it `4 * z` kept wide until requant | Matthew's spec |
+| N10 | Norm input is the saturated INT16 residual sum (N12), so it can be stored as INT16; no wide second pass is needed (changed Dec 7) | Matthew's spec |
+| N11 | Activations are INT16 containers, saturated to [-32768, 32767] (W8A16) | Matthew's spec |
+| N12 | Residual (changed Dec 7): requantize both branches to the same grid with 32-bit outputs, add in wide scratch, then saturate the sum once to INT16. Clipping either branch to INT16 first changes the answer | Matthew's spec |
+| N13 | Norm (new). `z = round_divide(q * Q30mult, 2^20)` (Q10). LayerNorm subtracts `round_divide(sum z, n)`; RMSNorm does not. `var = (sum z^2 + floor(n/2)) // n + eps_Q20`, `std = max(1, isqrt(var))` (floor). `y = round_divide(z * 4096, std)` (Q12), `* gain_Q16`, `round_divide(., 65536)`, `+ bias_Q12`, requant to A16. n = 192 (block RMSNorm, final and pooled LayerNorm), 64 and 256 (GAB LayerNorms). The division is exact, per element | Matthew's spec |
+| N14 | Pooling (new): sum over the 64 squares, then `round_divide(sum, 64)`, on the input grid | Matthew's spec |
 
 ## 6. Architecture in one page
 
@@ -103,11 +113,23 @@ Hoang owns this table. It is copied here so every session starts from the same p
 - **Feature-major memory.** One word = one feature for all 64 squares; lane i is square i. A
   matmul walks down feature words. Nothing is transposed in hardware.
 - **Single vectors live on lane 0** (GAB generator, value head). Other lanes must stay defined.
-- **Four operand modes:** `AXW` (activation word x weight word), `AXA_QK` (QK^T and the
-  policy dot), `AXA_AV` (A.V, with V in COLS banks), `GAB_MIX` (template word x one scalar).
+- **Four operand modes:** `AXW` (activation word x weight word), `AXA_QK` (QK^T over 48 steps
+  and the policy from.to dot over 192), `AXA_AV` (fused e.V: lane word = UINT16 EXP codes of one
+  key, column = V of that key, with V in COLS banks; also sums the denominator), `GAB_MIX`
+  (basis word for one (key, rank) x one coefficient per head).
+- **Recurrence.** A controller runs logical blocks 0..15. Weight addresses use
+  `logical_block % 4`; requant and norm coefficients use the full logical index (16 sets).
 - **The drain.** After each pass `mme` emits one column of 64 accumulators per beat. A 64-lane
-  adder there adds a bias or the aligned GAB bias, and a per-lane register tracks the row
-  maximum. Wide values exist only on this stream and in one score bank.
+  adder there adds the bias. GAB is not added here: QK and GAB are each aligned to Q6 first, then
+  added, and the softmax row maximum is taken over that aligned score, not over the raw
+  accumulator. Wide values exist only on this stream and in one score bank.
+- **Softmax banks.** One head at a time: aligned scores, then the EXP codes `e` (64 x 64 UINT16,
+  replacing the old probability bank), the denominator per query, and one 21-bit reciprocal per
+  query shared by the head's 48 channels.
+- **GAB basis memory.** The [4096, 64] basis lives in its own 512-bit-wide memory (4,096 words,
+  about 8 URAM), one lane word per (key, rank), so `GAB_MIX` gets one word per cycle. Through
+  the 64-bit weight stream it would take 8 cycles per word, about 5 ms per move. The basis has
+  one scale per row (per query/key pair), so aligning GAB to Q6 needs a per-lane multiplier.
 - **Special-function units** are 64 independent lanes fed word by word: `requant`, `softmax`,
   norm, `activation`. `lane_reduce` is the only cross-lane unit. Lookup tables are time-shared
   through a few ROM ports, never replicated 64 times.
@@ -129,13 +151,22 @@ on `valid && ready`. Data holds once valid. A sender never waits for ready.
 | 0x0C / 0x10 / 0x14 | `EVAL_COUNT` / `BUSY_CYCLES` / `LAST_LATENCY` | Read-only counters |
 | 0x18 / 0x1C | `VERSION` / `ERROR_CODE` | Git hash; 1 bad magic, 2 blob length, 3 input length |
 
+`CONFIG[7:0]` now counts logical blocks (16 = the whole model). Same field, new meaning; agree
+it with Paul before `regmap.py` documents it.
+
 **Blob, 64-bit beats:** beat 0 magic `0x43484553`, format version, COLS; beat 1 weight-word and
 param-word counts; beat 2 GAB-word count; then weights in the order `mme` reads them, params,
-GAB words.
+GAB words. Pending v2 (Michael and Paul): Matthew's packed binary is row-major, so the PS or
+`export.py` must repack it: weights as COLS output rows interleaved per 64-bit word, pass-major,
+rows padded to COLS (189,248 words); the basis as 4,096 lane words of 512 bits; plus 32-bit
+requant words, the vector coefficient tables, norm gains (Q16), biases (Q12), Q30 multipliers.
+Bump the format version.
 
-**Per move:** the PS sends 352 feature words (feature-major), writes `start`, waits for `done`,
-reads 64 policy words plus 4 promotion words and the value logits, assembles the 4,352 logits,
-masks illegal moves and picks.
+**Per move:** the PS sends 352 INT16 feature words (feature-major, 16 DMA beats each), writes
+`start`, waits for `done`, reads 64 base policy words (INT16), 4 promotion words (17-bit sums, so
+not INT16 containers), 3 WDL codes and 1 ponder code, all raw. It applies the raw output scales,
+assembles the 4,352 logits, masks illegal moves, and picks. A legal-only argmax can compare raw
+policy codes directly.
 
 ## 8. Layout and commands
 
@@ -208,13 +239,16 @@ Testbenches:
 ## 12. Where each person starts
 
 **Hoang**
-1. `docs/numerics.md` v0 with N1 to N8, N11 and N12, and `scripts/ref/fixed.py` (`rnd`, `sat`,
+1. `docs/numerics.md` v0 with N1 to N14 (section 5, updated Dec 7 to Matthew's spec), and `scripts/ref/fixed.py` (`rnd`, `sat`,
    `usat`, `requant`) with tests for ties and both rails.
-2. `sfu/exponential`: fix the testbench (declaration order, same-edge sampling, unconditional
-   pass messages, back-door ROM load, expected values from the reference). Regenerate the table
-   to N7 once N7 is signed. The current scale (496/32768) is the 79M teacher's.
+2. `exp_lut`: done (Dec 1). The 1,024-entry table equals N7's `floor(65535 * exp(-k/64) + 0.5)`
+   at every entry (first zero at 755). Still to do: check it byte for byte against Matthew's
+   exported table (N8); optionally the compact 755-entry ROM.
 3. `requant`: reference, then RTL, with the per-column and per-lane multiplier.
-4. `softmax` to N7. Then, in January: add-norm, `activation` (GELU and ReLU), `lane_reduce`.
+4. `softmax` to the new N7 (fused e.V, reciprocal with `shift = 20 + floor_log2(D)`; the N * R
+   product is about 59 bits, more than one DSP48E2). Then, in January: add-norm to N12 and N13
+   (exact per-element `round_divide` by `std`, and `isqrt`), `activation` (N9 compact GELU ROM,
+   ReLU), `lane_reduce` (N14 pooling).
 5. `export.py` and the integer reference for one whole block, checked against float.
 
 **Paul**
@@ -223,12 +257,22 @@ Testbenches:
 2. `axis_in_unpack` and `axis_out_pack` with a word-width parameter (a multiple of 64).
 3. `weight_loader` and a synthetic blob from `export.py --synthetic`.
 4. `sw/accel.py`: `Accel`, `load_weights`, `encode`, `infer`, `decode`, `run_golden`. `encode`
-   must match the Maia-3 code: mirror for Black, eight real board states, Elo interpolation, the
-   same padding. Test it on a PC against the float model before any hardware exists.
+   must match Matthew's spec (section 4): canonicalize each frame with its own side to move;
+   repeat the oldest frame for short history; board bits 0 or 32767; Elo clamped to [0, 5000],
+   `round_divide(e * L + (5000 - e) * H, 5000)` with the exported endpoint codes (`L` = tensor
+   `low`, times `e`); [96 board, 128 mover Elo, 128 opponent Elo] per square. Test it against
+   Matthew's golden NPZ before any hardware exists.
+   Model v2 changes for Paul (Dec 7): input words are 1,024 bits (16 beats); promotion outputs
+   are 17-bit; add the ponder output; apply the raw output scales on the PS; map Black moves
+   into and out of canonical coordinates; build the legal mask; handle terminal positions with
+   chess rules; repack Matthew's packed binary into the blob (section 7); `CONFIG` counts logical
+   blocks.
 5. When the board arrives: run `sw/loopback` and record the result in `docs/bringup.md`.
 
 **Michael**
-1. `accel_pkg` v2, `pe` parameters, `mac_array`, `mem_bank`, `weight_mem`, `mme`, `csr_axil`.
+1. `accel_pkg` v2 (done Dec 7, recurrent model), `pe`, `mac_array`, `mem_bank`, `weight_mem`,
+   `mme` (AXW and QK done; AXA_AV fused and GAB_MIX next), basis memory, the 16-step
+   controller, `csr_axil`. `docs/memory_map.md` v0.2 for the new sizes.
 2. First synthesis measurement: `mac_array` at COLS 8 and 16, and with 8-bit and 16-bit lane
    operands.
 3. CPU and DPU baselines.

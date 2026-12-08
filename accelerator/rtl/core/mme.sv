@@ -4,9 +4,13 @@
 // columns per pass, one input feature per step, then drains the pass one
 // column per beat.
 // Owner:     Michael
-// Modes:     MODE_AXW     activation x weight (projections, MLP, heads)
-//            MODE_AXA_QK  activation x activation, Q.K^T scores
-//            MODE_AXA_AV and MODE_GAB_MIX are not built yet (command just finishes)
+// Modes:     MODE_AXW     activation x weight (projections, MLP, GAB generator, heads)
+//            MODE_AXA_QK  activation x activation: Q.K^T scores (48 steps) and the
+//                         policy from.to dot (192 steps)
+//            MODE_AXA_AV  (not built yet, command just finishes) fused e.V: lane word =
+//                         UINT16 EXP codes of key k, column j = V[k][c]; also sums D = sum(e)
+//            MODE_GAB_MIX (not built yet, command just finishes) lane word = basis word
+//                         (key k, rank r) from the 512-bit basis memory, column h = coef[h][r]
 // Primitive: LANES * COLS DSP48E2 (mac_array), the rest is fabric
 // Part of:   core
 //
@@ -26,7 +30,10 @@
 // Drain (decision 2): when the last step of a pass is in acc, the grid stops and
 // sends one beat per column:  d_data[s] = acc[j][s] + bias[j],  d_col = p*COLS + j,
 // d_last on the last column of the command. row_max[s] is the max of every
-// d_data[s] in the command, valid at done (softmax needs it for AXA_QK).
+// d_data[s] in the command, valid at done.
+// NOTE (model v2, Dec 7): softmax needs the max of the ALIGNED score
+// (QK requantized to Q6 + GAB aligned to Q6), not of the raw accumulator, so
+// row_max here is not the softmax max. GAB is added after requant, not here.
 // done pulses once the last beat has been taken.
 // =============================================================================
 `timescale 1ns / 1ps
@@ -36,15 +43,15 @@ module mme
 #(
   parameter int LANES  = accel_pkg::LANES,
   parameter int COLS   = accel_pkg::COLS,
-  parameter int ACT_W  = 16,                 // activation: lane words and K words (N11)
-  parameter int WT_W   = 8,                  // weight: INT8
-  parameter int BIAS_W = 32,                 // bias at accumulator scale (N5)
+  parameter int ACT_W  = accel_pkg::ACT_W,  // activation: lane words and K words, INT16 (N11)
+  parameter int WT_W   = accel_pkg::WT_W,   // weight: INT8
+  parameter int BIAS_W = accel_pkg::BIAS_W, // bias at accumulator scale (N5)
   parameter int A_W    = MAC_A_W,
   parameter int W_W    = MAC_W_W,
   parameter int ACC_W  = MAC_ACC_W,
   parameter int A_LAT  = accel_pkg::RD_LAT,  // lane and column bank read latency
   parameter int P_LAT  = accel_pkg::RD_LAT,  // param bank read latency
-  parameter int ADDR_W = 16,                 // address width of every port
+  parameter int ADDR_W = accel_pkg::WT_AW,  // address width of every port: 18, wide enough for the weight stream
   parameter int N_W    = 12                  // n_steps / n_cols width
 )(
   input  logic clk,

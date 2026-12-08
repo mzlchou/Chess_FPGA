@@ -79,7 +79,7 @@ module mme_check
   logic [COLS*WT_W-1:0]   wwdata = 0;
   logic [COLS*BIAS_W-1:0] pwdata = 0;
 
-  mme #(.LANES(LANES), .COLS(COLS), .A_LAT(A_LAT), .P_LAT(P_LAT)) dut (
+  mme #(.LANES(LANES), .COLS(COLS), .A_LAT(A_LAT), .P_LAT(P_LAT), .ADDR_W(ADDR_W)) dut (
     .clk, .rst_n,
     .start, .mode, .n_steps, .n_cols, .a_base, .c_base, .p_base, .bias_en,
     .busy, .done(mme_done),

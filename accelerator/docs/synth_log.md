@@ -26,6 +26,9 @@ uncommitted `use_dsp` / `keep` change that was committed right after.
 | 2026-11-21 | d9ed9ff+weight_mem | `weight_mem` | 4K words x 64 b, RD_LAT 4, URAM | 152 | 40 | 103 | 0 | 0 | 1 | +7.816 | Synth 8-7052: no output register merged into the URAM |
 | 2026-11-21 | 7a99707+weight_mem | `weight_mem` | 200K words x 64 b, RD_LAT 4, URAM | 294 | 40 | 247 | 0 | 0 | 49 | +7.262 | After the mem_bank pipeline fix: 3 of 3 stages absorbed into the URAM cascade; Vivado recommends 7 (RD_LAT 8) |
 | 2026-11-22 | 735d0a9+mme | `mme` | 64 x 8, 17/16/40, A_LAT 2, P_LAT 2 (defaults) | 15,002 | 0 | 9,107 | 512 | 0 | 0 | +6.805 | Memories are outside mme. Worst path is control (col0 -> last_pass -> d_last), not the drain datapath |
+| 2026-12-07 | 42a51b7+v2 (uncommitted) | `weight_mem` | 189,248 words x 64 b (accel_pkg v2 default), RD_LAT 4, URAM | 292 | 44 | 181 | 0 | 0 | 47 | +7.215 | Recurrent model: 47 URAM as predicted. Synth 8-6013: 3 pipeline stages, 7 recommended |
+| 2026-12-07 | 42a51b7+v2 (uncommitted) | `mme` | 64 x 8, 17/16/40, A_LAT 2, P_LAT 2, ADDR_W 18 (accel_pkg v2 defaults) | 14,998 | 0 | 9,115 | 512 | 0 | 0 | +6.805 | Same as Nov 22 (15,002 LUT, 9,107 FF): the 18-bit address costs nothing |
+| 2026-12-07 | 42a51b7+v2 (uncommitted) | `weight_mem` | 189,248 words x 64 b, RD_LAT 8, URAM | 297 | 45 | 520 | 0 | 0 | 47 | +8.031 | No Synth 8-6013: the 7 recommended URAM pipeline stages are met. +339 FF, +0.8 ns vs RD_LAT 4. Run single-threaded (general.maxThreads 1) |
 
 ## Findings
 

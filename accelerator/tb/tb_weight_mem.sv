@@ -181,8 +181,8 @@ module tb_weight_mem;
 
   // small, latency 1, LUTRAM
   wm_check #(.DEPTH(64),   .RD_LAT(1), .STYLE(0)) c0 (.clk, .done(done[0]), .checks(checks[0]), .errors(errors[0]));
-  // URAM style, latency 4 (the real setting)
-  wm_check #(.DEPTH(512),  .RD_LAT(4), .STYLE(2)) c1 (.clk, .done(done[1]), .checks(checks[1]), .errors(errors[1]));
+  // URAM style, latency 8 (the real setting since Dec 7)
+  wm_check #(.DEPTH(512),  .RD_LAT(8), .STYLE(2)) c1 (.clk, .done(done[1]), .checks(checks[1]), .errors(errors[1]));
   // depth not a power of two, latency 3: checks the stop at the last address
   wm_check #(.DEPTH(1000), .RD_LAT(3), .STYLE(1)) c2 (.clk, .done(done[2]), .checks(checks[2]), .errors(errors[2]));
 
