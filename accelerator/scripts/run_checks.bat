@@ -25,6 +25,7 @@ call scripts\check.bat sim tb_mac_array
 call scripts\check.bat sim tb_mem_bank
 call scripts\check.bat sim tb_weight_mem
 call scripts\check.bat sim tb_mme
+call scripts\check.bat sim tb_mme_golden
 call scripts\check.bat sim tb_exp_lut
 call scripts\check.bat sim tb_requant
 rem synthesis at the accel_pkg defaults

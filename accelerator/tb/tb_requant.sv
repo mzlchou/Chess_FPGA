@@ -35,7 +35,7 @@ module rq_check #(
   localparam int IN_W  = MAC_ACC_W;
   localparam int OUT_W = 32;
   localparam int TAG_W = 12;
-  localparam int N_MAX = 65536;                     // records the file may hold
+  localparam int N_MAX = 131072;                    // records the file may hold (synthetic + golden)
   localparam int Q     = 64;                        // expected-beat queue depth
 
   // ---- vectors ------------------------------------------------------------------

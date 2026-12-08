@@ -91,6 +91,16 @@ Python integer reference (`scripts\ref\fixed.py`) and writes them next to the si
 This needs Python 3 on the PATH (`python` or `py`). If it is missing, the result says
 `FAILED: vector generator`.
 
+`requant.py` also pulls real requant inputs and outputs from Matthew's golden traces
+(`..\Maia3_plain20_s17_RTL\golden`, which is gitignored) and checks them against
+Matthew's own codes. That part needs numpy (`pip install numpy`). If the folder or numpy
+is missing, the generator prints `golden: SKIPPED` and runs the synthetic vectors only.
+
+`tb_mme_golden` runs real layers of Matthew's model through `mme` (token projection,
+block 0 qkv / out_proj / linear1 / linear2 / QK, block 15 qkv / QK, the policy dot) and
+checks every drain beat against his accumulators. Its generator `mme_golden.py` needs the
+same golden folder and numpy; without them the result is `FAILED: vector generator`.
+
 **What it compiles:**
 
 - `sim`: `rtl\common\accel_pkg.sv`, every `.sv` in `rtl\core`, `rtl\sfu`, `rtl\io`, then
