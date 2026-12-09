@@ -43,3 +43,5 @@ Thumbs.db
 # Weight blobs made by accelerator/scripts/export.py
 *.blob
 .claude/
+# macOS
+.DS_Store
