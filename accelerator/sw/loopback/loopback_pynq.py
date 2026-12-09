@@ -10,15 +10,21 @@
 # =============================================================================
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 from pynq import Overlay, allocate
 
 N = 1024  # 64-bit beats per transfer (8 KB, about one board position)
+# The AXI DMA's buffer length register defaults to 14 bits, so one transfer is at most
+# 16,383 bytes (2,047 beats). For more, raise "Width of Buffer Length Register" in bd/.
+TIMEOUT_S = 1.0  # a transfer this size takes microseconds; 1 s means it is stuck
 
 # ---- Load the bitstream -----------------------------------------------------
 # Finds loopback.hwh next to the .bit and uses it to name the IP blocks.
-ol = Overlay("loopback.bit")
+# Looked up next to this script, so it works from any folder.
+HERE = Path(__file__).resolve().parent
+ol = Overlay(str(HERE / "loopback.bit"))
 dma = ol.axi_dma_0
 
 # ---- DMA-safe buffers in DDR ------------------------------------------------
@@ -36,8 +42,15 @@ expect = np.array(inp) + np.uint64(1)  # wraps on overflow, same as the hardware
 t0 = time.perf_counter()
 dma.recvchannel.transfer(out)   # arm the receive side first
 dma.sendchannel.transfer(inp)   # this starts the send
-dma.sendchannel.wait()
-dma.recvchannel.wait()
+# Poll instead of wait(): wait() blocks forever if the stream never ends.
+while not (dma.sendchannel.idle and dma.recvchannel.idle):
+    if time.perf_counter() - t0 > TIMEOUT_S:
+        print(f"FAIL: DMA did not finish in {TIMEOUT_S:.0f} s "
+              f"(send idle={dma.sendchannel.idle}, recv idle={dma.recvchannel.idle}). "
+              "Likely cause: TLAST never reaches the DMA's S2MM side.")
+        inp.freebuffer()
+        out.freebuffer()
+        sys.exit(1)
 t1 = time.perf_counter()
 
 # ---- Check ------------------------------------------------------------------
